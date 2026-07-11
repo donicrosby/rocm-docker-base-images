@@ -1,0 +1,9 @@
+.omo/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.vscode/
+.idea/
+*.log
+.DS_Store
