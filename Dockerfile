@@ -58,13 +58,34 @@ COPY --from=builder /opt/uv-python /opt/uv-python
 COPY --from=builder /usr/local/bin/uv /usr/local/bin/uv
 COPY --from=builder /usr/local/bin/uvx /usr/local/bin/uvx
 
+RUN set -eux; \
+    site_packages="$(python3 -c 'import site; print(site.getsitepackages()[0])')"; \
+    { \
+      echo "${site_packages}/_rocm_sdk_core/lib"; \
+      echo "${site_packages}/_rocm_sdk_libraries_gfx1151/lib"; \
+    } > /etc/ld.so.conf.d/99-rocm-therock.conf; \
+    ldconfig
+
 CMD ["python", "-c", "import torch; print(torch.__version__)"]
 
 FROM runtime AS minimal
 
 FROM runtime AS full
 
+ARG ROCM_WHEEL_INDEX
+
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends build-essential cmake; \
     rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    uv pip install --index-url "${ROCM_WHEEL_INDEX}" "rocm[devel]" && \
+    python3 -m rocm_sdk init; \
+    site_packages="$(python3 -c 'import site; print(site.getsitepackages()[0])')"; \
+    { \
+      echo "${site_packages}/_rocm_sdk_core/lib"; \
+      echo "${site_packages}/_rocm_sdk_libraries_gfx1151/lib"; \
+      echo "${site_packages}/_rocm_sdk_devel/lib"; \
+    } > /etc/ld.so.conf.d/99-rocm-therock.conf; \
+    ldconfig
