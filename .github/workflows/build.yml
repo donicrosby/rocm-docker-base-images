@@ -1,0 +1,95 @@
+name: Build ROCm GFX1151 images
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.3.2
+        with:
+          version: 0.11.28
+      - name: Run pre-commit
+        run: uvx pre-commit run --all-files
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pytorch_version: ["2.10", "2.11"]
+        variant: [minimal, full]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.2.0
+
+      - name: Load version pins
+        id: versions
+        run: |
+          set -a
+          . "versions/pytorch-${{ matrix.pytorch_version }}.env"
+          set +a
+          {
+            printf 'uv_version=%s\n' "$UV_VERSION"
+            printf 'ubuntu_version=%s\n' "$UBUNTU_VERSION"
+            printf 'rocm_version=%s\n' "$ROCM_VERSION"
+            printf 'rocm_wheel_index=%s\n' "$ROCM_WHEEL_INDEX"
+            printf 'pytorch_version=%s\n' "$PYTORCH_VERSION"
+            printf 'torchvision_version=%s\n' "$TORCHVISION_VERSION"
+            printf 'torchaudio_version=%s\n' "$TORCHAUDIO_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image
+        uses: docker/build-push-action@v7.3.0
+        with:
+          context: .
+          target: ${{ matrix.variant }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=${{ matrix.pytorch_version }}-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.pytorch_version }}-${{ matrix.variant }}
+          build-args: |
+            UV_VERSION=${{ steps.versions.outputs.uv_version }}
+            UBUNTU_VERSION=${{ steps.versions.outputs.ubuntu_version }}
+            ROCM_WHEEL_INDEX=${{ steps.versions.outputs.rocm_wheel_index }}
+            PYTORCH_VERSION=${{ steps.versions.outputs.pytorch_version }}
+            TORCHVISION_VERSION=${{ steps.versions.outputs.torchvision_version }}
+            TORCHAUDIO_VERSION=${{ steps.versions.outputs.torchaudio_version }}
+          tags: ghcr.io/${{ github.repository_owner }}/rocm-gfx1151:gfx1151-ubuntu${{ steps.versions.outputs.ubuntu_version }}-rocm${{ steps.versions.outputs.rocm_version }}-pytorch${{ matrix.pytorch_version }}-${{ matrix.variant }}
+
+      - name: Smoke test image
+        run: |
+          image="ghcr.io/${{ github.repository_owner }}/rocm-gfx1151:gfx1151-ubuntu${{ steps.versions.outputs.ubuntu_version }}-rocm${{ steps.versions.outputs.rocm_version }}-pytorch${{ matrix.pytorch_version }}-${{ matrix.variant }}"
+          docker run --rm --network=none "$image" python -c 'import torch, torchvision, torchaudio; print(torch.__version__, torchvision.__version__, torchaudio.__version__)'
+          docker run --rm --network=none "$image" uv --version
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        run: |
+          image="ghcr.io/${{ github.repository_owner }}/rocm-gfx1151:gfx1151-ubuntu${{ steps.versions.outputs.ubuntu_version }}-rocm${{ steps.versions.outputs.rocm_version }}-pytorch${{ matrix.pytorch_version }}-${{ matrix.variant }}"
+          docker push "$image"

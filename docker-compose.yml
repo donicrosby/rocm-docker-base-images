@@ -1,0 +1,39 @@
+x-build: &build
+  context: .
+  args:
+    UV_VERSION: ${UV_VERSION}
+    UBUNTU_VERSION: ${UBUNTU_VERSION}
+    ROCM_WHEEL_INDEX: ${ROCM_WHEEL_INDEX}
+    PYTORCH_VERSION: ${PYTORCH_VERSION}
+    TORCHVISION_VERSION: ${TORCHVISION_VERSION}
+    TORCHAUDIO_VERSION: ${TORCHAUDIO_VERSION}
+
+x-runtime: &runtime
+  devices:
+    - /dev/kfd
+    - /dev/dri
+  environment:
+    TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL: "1"
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+
+services:
+  minimal:
+    build:
+      <<: *build
+      target: minimal
+    image: ghcr.io/${GHCR_OWNER:-donicrosby}/rocm-gfx1151:gfx1151-ubuntu${UBUNTU_VERSION}-rocm${ROCM_VERSION}-pytorch${PYTORCH_MINOR}-minimal
+    <<: *runtime
+    command: python -c "import torch; print(torch.__version__)"
+
+  full:
+    build:
+      <<: *build
+      target: full
+    image: ghcr.io/${GHCR_OWNER:-donicrosby}/rocm-gfx1151:gfx1151-ubuntu${UBUNTU_VERSION}-rocm${ROCM_VERSION}-pytorch${PYTORCH_MINOR}-full
+    <<: *runtime
+
+  smoke-test:
+    extends: minimal
+    volumes:
+      - ./scripts:/scripts
+    command: python /scripts/smoke_test.py
