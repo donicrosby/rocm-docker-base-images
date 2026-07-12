@@ -27,12 +27,14 @@ ENV UV_COMPILE_BYTECODE=1 \
 COPY --from=uv-bin /uv /usr/local/bin/uv
 COPY --from=uv-bin /uvx /usr/local/bin/uvx
 
-RUN set -eux; \
+RUN --mount=type=cache,sharing=locked,target=/var/cache/apt \
+    --mount=type=cache,sharing=locked,target=/var/lib/apt/lists \
+    set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates libatomic1 libgomp1; \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install -y --no-install-recommends ca-certificates libatomic1 libgomp1
 
-RUN set -eux; \
+RUN --mount=type=cache,sharing=locked,target=/root/.cache/uv \
+    set -eux; \
     uv python install "${PYTHON_VERSION}"; \
     uv venv /opt/venv && \
     uv pip install --index-url "${ROCM_WHEEL_INDEX}" \
@@ -48,10 +50,11 @@ ENV VIRTUAL_ENV=/opt/venv \
     TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1 \
     PYTORCH_ALLOC_CONF=expandable_segments:True
 
-RUN set -eux; \
+RUN --mount=type=cache,sharing=locked,target=/var/cache/apt \
+    --mount=type=cache,sharing=locked,target=/var/lib/apt/lists \
+    set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates libatomic1 libgomp1; \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install -y --no-install-recommends ca-certificates libatomic1 libgomp1
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/uv-python /opt/uv-python
@@ -74,12 +77,14 @@ FROM runtime AS full
 
 ARG ROCM_WHEEL_INDEX
 
-RUN set -eux; \
+RUN --mount=type=cache,sharing=locked,target=/var/cache/apt \
+    --mount=type=cache,sharing=locked,target=/var/lib/apt/lists \
+    set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends build-essential cmake; \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install -y --no-install-recommends build-essential cmake
 
-RUN set -eux; \
+RUN --mount=type=cache,sharing=locked,target=/root/.cache/uv \
+    set -eux; \
     uv pip install --index-url "${ROCM_WHEEL_INDEX}" "rocm[devel]" && \
     python3 -m rocm_sdk init; \
     site_packages="$(python3 -c 'import site; print(site.getsitepackages()[0])')"; \
